@@ -1,0 +1,32 @@
+# Lockin
+
+Persönliche Planner-App: Kalender mit endloser Mal- und Schreibseite, Ernährung (Essen eintragen, Barcode, Einkaufsliste, Vorrat, Rezepte), Fitness (Bodyweight zu Hause) und Einstellungen. Installierbar als Web-App (PWA). Alle Daten bleiben lokal auf dem Gerät (IndexedDB).
+
+## Aufs iPhone
+
+1. Die Seite (GitHub-Pages-Adresse) in **Safari** öffnen.
+2. Teilen-Symbol → **Zum Home-Bildschirm**.
+3. App öffnen → **Einstellungen**: Profil eintragen, optional Claude API-Schlüssel (platform.claude.com → API Keys).
+
+Ab und zu unter Einstellungen → **Backup als Datei sichern**.
+
+## KI
+
+Mit eigenem API-Schlüssel ruft die App Claude direkt vom Gerät aus auf (Modell `claude-opus-5-5`, strukturierte JSON-Antworten). Genutzt für: kcal-Schätzung von Fitness-Zielen, Tagesbedarf, Nährwerte aus einer Beschreibung, Kassenbon lesen, Barcode-Ziffern aus Fotos, Rezept-Import per Link (Web-Fetch) oder Text.
+
+## Grenzen
+
+- Supermarkt-Angebote: keine freie Datenquelle, daher nicht enthalten.
+- Bring!: keine offizielle API, die App kopiert die Liste zum Einfügen.
+- Live-Barcode-Scan braucht die BarcodeDetector-API (Android/Chrome). Auf dem iPhone: Foto oder Nummer eintippen.
+- Erinnerungen erscheinen im Kalender, ohne Push-Benachrichtigung.
+
+## Entwicklung
+
+```
+npm install
+npm run dev      # lokal
+npm run build    # nach dist/
+```
+
+Deploy: Push auf `main` → GitHub Actions baut und veröffentlicht auf GitHub Pages (Settings → Pages → Source: GitHub Actions).
