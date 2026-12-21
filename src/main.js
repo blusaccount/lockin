@@ -60,15 +60,15 @@ const CHECK='<svg viewBox="0 0 14 14"><path d="M3 7.5l2.6 2.6L11 4.2"/></svg>';
 /* ---------- Zustand ---------- */
 const blankPage=()=>({h:1000,strokes:[],imgs:[],texts:[]});
 function fresh(){return{v:3,tab:'kal',mode:'tag',sel:TODAY,tool:'hand',lastDraw:'pen',color:'ink',paper:'dots',
- pages:{},food:{days:{}},fsub:'plan',meals:{},planOff:0,q:'',list:[],inv:[],recipes:JSON.parse(JSON.stringify(STARTER)),
+ pages:{},food:{days:{}},fsub:'plan',meals:{},planOff:0,q:'',list:[],inv:[],saved:[],recipes:JSON.parse(JSON.stringify(STARTER)),
  equip:{kh:1,matte:1,band:1,stuhl:1},wp:['A','M','B','M','A',null,'M'],done:[],items:[],checks:{},ai:null,
  me:{w:75,h:180,a:27,sex:'m',act:'sitzend',goal:'halten',demo:1},
  set:{kh:'',theme:'system',key:''}}}
 function migrate(s){if(!s||typeof s!=='object'||s.v!==3)return null;const f=fresh();
  for(const k of Object.keys(f))if(s[k]===undefined)s[k]=f[k];
- s.set={...f.set,...s.set};s.food.days=s.food.days||{};return s}
+ s.set={...f.set,...s.set};s.food.days=s.food.days||{};s.saved.forEach(x=>{if(x.st==='busy')x.st=''});return s}
 let S=fresh(),AI=null,aiBusy={},armed=null;
-let cam=null,wk=null,timer=null,copied=false,add=null,fe=null,ri=null;
+let cam=null,wk=null,timer=null,copied=false,add=null,fe=null,ri=null,zi=null;
 let saveT=null;
 function save(){clearTimeout(saveT);saveT=setTimeout(flush,400)}
 function flush(){clearTimeout(saveT);saveT=null;return saveState(S).catch(e=>{console.error(e);toast('Speichern fehlgeschlagen. Speicher voll?')})}
@@ -95,14 +95,63 @@ async function aiBon(blob){const r=await AI.json(`Lies diesen Kassenbon. Liste n
  return(r.artikel||[]).map(x=>[String(x.name||'').slice(0,40),Math.max(1,Math.round(+x.menge||1)),+x.preis||0]).filter(x=>x[0])}
 async function aiEan(blob){const r=await AI.json('Auf dem Foto ist ein Barcode (EAN/UPC). Lies die Ziffern darunter ab. Wenn du keinen Barcode erkennst, gib einen leeren String zurück.',{images:[blob],schema:obj({ean:S_()})});
  return String(r.ean||'').replace(/\D/g,'')}
-async function aiRecipe(src){const isUrl=/^https?:\/\//i.test(src.trim());
- const r=await AI.json(`${isUrl?`Lade dieses Rezept mit dem web_fetch-Tool: ${src.trim()}`:`Hier ist ein Rezepttext:\n"""\n${src.slice(0,12000)}\n"""`}
-Gib das Rezept auf Deutsch zurück. Nährwerte und Kalorien pro Portion schätzen, falls nicht angegeben. "zeit" z. B. "30 min". "tags": 1 bis 3 kurze Schlagworte. Zutaten mit kurzen deutschen Alltagsnamen ohne Marke, "menge" z. B. "200 g", Kategorie aus der Liste. "schritte": kurze Arbeitsschritte. Wenn die Seite nicht geladen werden kann oder kein Rezept enthält, setze "ok" auf false.`,
-  {web:isUrl,effort:'medium',maxTokens:8000,schema:obj({ok:{type:'boolean'},name:S_(),portionen:N_(),kcal_portion:N_(),protein_g:N_(),kh_g:N_(),fett_g:N_(),zeit:S_(),tags:{type:'array',items:S_()},
-   zutaten:{type:'array',items:obj({name:S_(),menge:S_(),kategorie:{type:'string',enum:CATKEYS}})},schritte:{type:'array',items:S_()}})});
+/* Rezepte aus geteilten Links, Texten und Screenshots */
+const URL_RE=/https?:\/\/[^\s<>"'„“]+/i;
+function hostOf(u){try{return new URL(u).hostname.replace(/^www\.|^m\.|^vm\.|^vt\./g,'')}catch(e){return ''}}
+function srcName(u){const h=hostOf(u);return /instagram/.test(h)?'Instagram':/tiktok/.test(h)?'TikTok':/youtu/.test(h)?'YouTube':/facebook|fb\.watch/.test(h)?'Facebook':/pinterest|pin\.it/.test(h)?'Pinterest':h}
+const isSocial=u=>/^(Instagram|TikTok|YouTube|Facebook|Pinterest)$/.test(srcName(u));
+// Zusätzliche Adressen, unter denen die Beschreibung (Caption) eines Reels oder Videos ohne Login lesbar ist.
+function captionUrls(u){const h=hostOf(u),out=[];
+ if(/tiktok\.com/.test(h))out.push('https://www.tiktok.com/oembed?url='+encodeURIComponent(u));
+ if(/instagram\.com/.test(h)){const m=u.match(/instagram\.com\/(?:[^/?#]+\/)?(?:p|reels?|tv)\/([\w-]+)/);if(m)out.push(`https://www.instagram.com/p/${m[1]}/embed/captioned/`)}
+ if(/youtu/.test(h))out.push('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent(u));
+ return out}
+const dataToBlob=d=>fetch(d).then(r=>r.blob());
+async function aiRecipe(x){const url=(x.url||'').trim(),text=(x.text||'').trim(),imgs=x.imgs||[];
+ const parts=[];
+ if(url){parts.push(`Link (${srcName(url)}): ${url}\nLade ihn mit dem web_fetch-Tool.`);
+  const cu=captionUrls(url);if(cu.length)parts.push(`Das ist ein Social-Media-Beitrag. Die Seite selbst ist oft hinter einem Login. Lies dann die Beschreibung (Caption) über diese Adresse${cu.length>1?'n':''}:\n${cu.join('\n')}`)}
+ if(text)parts.push(`Mitgeteilter Text:\n"""\n${text.slice(0,12000)}\n"""`);
+ if(imgs.length)parts.push(`Angehängt: ${imgs.length} Screenshot${imgs.length>1?'s':''} (z. B. aus dem Video, der Beschreibung oder einer Website). Lies das Rezept auch daraus.`);
+ const r=await AI.json(`Jemand hat Food-Content in seiner Rezept-App gespeichert und möchte daraus ein Rezept.\n\n${parts.join('\n\n')}
+Gib das Rezept auf Deutsch zurück. Nährwerte und Kalorien pro Portion schätzen, falls nicht angegeben. "zeit" z. B. "30 min". "tags": 1 bis 3 kurze Schlagworte. Zutaten mit kurzen deutschen Alltagsnamen ohne Marke, "menge" z. B. "200 g", Kategorie aus der Liste. "schritte": kurze Arbeitsschritte.
+Stehen im Beitrag nur Zutaten ohne Mengen oder ohne Schritte, ergänze übliche Mengen und Schritte und schreib das in "hinweis" (höchstens 12 Wörter, sonst leer). Erfinde aber kein Gericht: Wenn du den Inhalt des Beitrags nicht lesen konntest oder kein Gericht erkennbar ist, setze "ok" auf false.`,
+  {web:!!url,images:await Promise.all(imgs.map(dataToBlob)),effort:'medium',maxTokens:8000,schema:obj({ok:{type:'boolean'},name:S_(),portionen:N_(),kcal_portion:N_(),protein_g:N_(),kh_g:N_(),fett_g:N_(),zeit:S_(),tags:{type:'array',items:S_()},
+   zutaten:{type:'array',items:obj({name:S_(),menge:S_(),kategorie:{type:'string',enum:CATKEYS}})},schritte:{type:'array',items:S_()},hinweis:S_()})});
  if(!r.ok||!r.name)return null;
  return{id:uid(),n:r.name.slice(0,60),k:Math.round(+r.kcal_portion||0),t:r.zeit||'',p:Math.round(+r.protein_g||0),c:Math.round(+r.kh_g||0),f:Math.round(+r.fett_g||0),tags:(r.tags||[]).slice(0,3),
-  ing:(r.zutaten||[]).map(z=>[z.name,z.kategorie,z.menge]),steps:r.schritte||[],url:isUrl?src.trim():''}}
+  ing:(r.zutaten||[]).map(z=>[z.name,z.kategorie,z.menge]),steps:r.schritte||[],url,src:url?srcName(url):'',note:r.hinweis||''}}
+// Etwas Geteiltes (Link, Text, Bilder) in "Gemerkt" ablegen und, wenn ein Schlüssel da ist, gleich ein Rezept daraus machen.
+async function addShared(d){let title=String(d.title||'').trim(),text=String(d.text||'').trim(),url=String(d.url||'').trim();
+ if(!url){const m=(text.match(URL_RE)||title.match(URL_RE));if(m)url=m[0].replace(/[).,;!?]+$/,'')}
+ if(url){text=text.split(url).join(' ').trim();title=title.split(url).join(' ').trim()}
+ if(title&&text.includes(title))title='';
+ const imgs=[];for(const b of (d.imgs||[]).slice(0,4)){try{imgs.push((await loadImage(b,1200)).toDataURL('image/jpeg',.7))}catch(e){}}
+ if(!url&&!text&&!title&&!imgs.length){toast('Da war nichts drin');return null}
+ if(url&&(S.saved.some(x=>x.url===url)||S.recipes.some(r=>r.url===url))){toast('Hast du schon gespeichert');S.tab='food';S.fsub='rezepte';render();return null}
+ const it={id:uid(),url,title:title.slice(0,120),text:text.slice(0,12000),imgs,d:TODAY,st:''};
+ upd(()=>{S.saved.unshift(it);S.tab='food';S.fsub='rezepte'});
+ setTimeout(()=>{const el=$('gemerkt');el&&el.scrollIntoView({block:'start'})},60);
+ if(AI)runSaved(it.id);else toast('Gemerkt. Mit API-Schlüssel macht die KI ein Rezept daraus.');
+ return it}
+function runSaved(id){const it=S.saved.find(x=>x.id===id);if(!it||!AI||it.st==='busy')return;it.st='busy';it.err='';render();
+ aiRecipe(it).then(r=>{const x=S.saved.find(x=>x.id===id);if(!x)return;
+  if(!r){x.st='err';x.err=x.imgs.length||x.text?'Kein Rezept erkannt. Füg mehr Text oder Screenshots hinzu.':'Den Beitrag konnte die KI nicht lesen. Füg die Beschreibung oder Screenshots hinzu.';save();return}
+  S.recipes.unshift(r);S.saved=S.saved.filter(y=>y.id!==id);save();toast(r.n+' gespeichert')})
+ .catch(e=>{const x=S.saved.find(x=>x.id===id);if(x){x.st='err';x.err=aiError(e);save()}})
+ .finally(()=>{const x=S.saved.find(x=>x.id===id);if(x&&x.st==='busy')x.st='';render()})}
+async function pasteShared(){let t='';try{t=await navigator.clipboard.readText()}catch(e){}
+ if(!t.trim()){ri={src:'',imgs:[]};sheet();toast('Zwischenablage leer. Füg den Link hier ein.');return}
+ addShared({text:t})}
+async function takeShare(){const p=new URLSearchParams(location.search);let d=null;
+ try{if(p.has('shared')&&'caches' in window){const c=await caches.open('lockin-share'),u=n=>new URL(n,document.baseURI).href,r=await c.match(u('shared.json'));
+   if(r){const j=await r.json(),imgs=[];for(let i=0;i<(j.n||0);i++){const x=await c.match(u('shared-'+i));if(x)imgs.push(await x.blob())}d={...j,imgs}}
+   await caches.delete('lockin-share')}
+  else if(p.has('url')||p.has('text')||p.has('title'))d={title:p.get('title')||'',text:p.get('text')||'',url:p.get('url')||''};
+ }catch(e){console.warn(e)}
+ if(p.has('shared')||d)history.replaceState(null,'',location.pathname);
+ if(d)await addShared(d)}
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
 function runEstimate(id){const it=S.items.find(x=>x.id===id);if(!it||!AI)return;aiBusy[id]=1;render();
  aiEstimate(it).then(r=>{const x=S.items.find(x=>x.id===id);if(x&&r){x.kcal=r.kcal;x.ai=r.hint;save();toast(`KI: ${x.t} ≈ ${r.kcal} kcal`)}}).catch(e=>toast(aiError(e))).finally(()=>{delete aiBusy[id];render()})}
 
@@ -189,6 +238,12 @@ function catTiles(q){q=(q||'').trim().toLowerCase();const onList=new Set(S.list.
  if(q){const hits=Object.entries(CATALOG).flatMap(([c,a])=>a.filter(n=>n.toLowerCase().includes(q)).map(n=>tile(n,c)));const exact=Object.values(CATALOG).flat().some(n=>n.toLowerCase()===q);
   return `<div class="tiles sm">${hits.join('')}${exact?'':`<button class="tile ctl new" data-act="catt" data-n="${esc(cap(q))}"><b>+</b>${esc(q)}</button>`}</div>`}
  return Object.entries(CATALOG).map(([c,a])=>`<details class="catd"><summary><i style="background:${CATS[c]}"></i>${c}<span class="meta">${a.length}</span></summary><div class="tiles sm">${a.map(n=>tile(n,c)).join('')}</div></details>`).join('')}
+function savedCard(x){const busy=x.st==='busy',head=x.title||(x.text?x.text.split('\n')[0]:'')||(x.url?(isSocial(x.url)?srcName(x.url)+'-Beitrag':hostOf(x.url)):'Screenshots');
+ return `<div class="card saved"><h3>${esc(head.slice(0,80))}</h3><span class="meta">${esc([x.url?srcName(x.url):'',parse(x.d).toLocaleDateString('de-DE',{day:'numeric',month:'short'})].filter(Boolean).join(' · '))}</span>
+ ${x.text&&x.text.split('\n')[0]!==head?`<span class="snip">${esc(x.text.slice(0,160))}</span>`:''}
+ ${x.imgs.length?`<div class="thumbs">${x.imgs.map(m=>`<img src="${m}" alt="Screenshot">`).join('')}</div>`:''}
+ ${busy?'<span class="meta">✦ KI liest den Beitrag…</span>':x.err?`<span class="meta" style="color:var(--red)">${esc(x.err)}</span>`:''}
+ <div class="acts" style="margin-top:4px">${AI?`<button class="btn sm primary" data-act="sgo" data-id="${x.id}" ${busy?'disabled':''}>✦ Rezept daraus</button>`:''}<button class="btn sm" data-act="sedit" data-id="${x.id}">Ergänzen</button>${x.url?`<a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener">Öffnen ›</a>`:''}${armBtn('s:'+x.id,'Löschen','Wirklich löschen?')}</div></div>`}
 function ernaehrung(){
  const log=logOf(TODAY),eaten=log.reduce((a,f)=>a+f.k,0),bu=burn(TODAY),N=needs(),goal=N.kcal+bu;
  const head=`<div class="head"><div><h1>Ernährung</h1><p class="sub">Planen, einkaufen, essen</p></div></div>
@@ -203,20 +258,25 @@ function ernaehrung(){
  ${S.ai&&S.ai.why?`<p class="sub">${esc(S.ai.why)}</p>${S.ai.tips.length?`<ul class="tips">${S.ai.tips.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}`:''}
  <div class="acts">${AI?`<button class="btn primary" data-act="aineeds" ${aiBusy.needs?'disabled':''}>${aiBusy.needs?'KI rechnet…':'✦ Mit KI berechnen'}</button>`:''}${S.ai?'<button class="btn" data-act="aireset">Zur Formel zurück</button>':''}<button class="btn" data-act="tab" data-t="set">Profil</button></div>
  ${AI?'':'<p class="note" style="margin:8px 0 0">Für KI-Funktionen trag in den Einstellungen deinen Claude API-Schlüssel ein.</p>'}${S.me.demo?'<p class="note" style="margin:6px 0 0">Profil hat noch Beispielwerte. Trag in den Einstellungen deine ein.</p>':''}</div>
- <div class="seg">${[['plan','Planen'],['liste','Einkauf'],['vorrat','Vorrat']].map(([s,n])=>`<button data-act="fsub" data-s="${s}" aria-pressed="${S.fsub===s}">${n}</button>`).join('')}</div>`;
+ <div class="seg">${[['plan','Planen'],['rezepte','Rezepte'],['liste','Einkauf'],['vorrat','Vorrat']].map(([s,n])=>`<button data-act="fsub" data-s="${s}" aria-pressed="${S.fsub===s}">${n}</button>`).join('')}</div>`;
  let body='';
  if(S.fsub==='plan'){const m=addD(monday(new Date()),7*S.planOff),q=encodeURIComponent(S.q||'');
   const wkName=S.planOff===0?'diese Woche':S.planOff===1?'nächste Woche':`KW ${isoWeek(m)[1]}`;
   body=`<div class="lhead"><h2 style="margin:0">Essen ${wkName}</h2><span class="nav"><button class="icon" data-act="pw" data-n="-1" aria-label="Woche zurück">‹</button><button class="icon" data-act="pw" data-n="1" aria-label="Woche weiter">›</button></span></div>
   <div class="list plan">${WD.map((w,i)=>{const ds=iso(addD(m,i));return `<div class="row ${ds===TODAY?'today':''}"><span class="wdn">${w} ${addD(m,i).getDate()}.</span><select data-plan="${ds}" aria-label="Rezept für ${w}"><option value="">Noch offen</option>${S.recipes.map(r=>`<option value="${r.id}" ${S.meals[ds]===r.id?'selected':''}>${esc(r.n)}</option>`).join('')}</select></div>`}).join('')}</div>
   <div style="margin-top:10px"><button class="btn" data-act="planlist">Fehlende Zutaten der Woche auf die Liste</button></div>
-  <h2>Ideen finden</h2><form class="search" data-form="q"><input type="text" id="q" value="${esc(S.q||'')}" placeholder="z. B. Gnocchi, Curry, Meal-Prep" aria-label="Rezeptidee"><button class="btn sm">Suchen</button></form>
-  <div class="srcs"><a class="btn" href="https://www.recipetineats.com/?s=${q}" target="_blank" rel="noopener">RecipeTin Eats ›</a><a class="btn" href="https://www.chefkoch.de/rs/s0/${q}/Rezepte.html" target="_blank" rel="noopener">Chefkoch ›</a><a class="btn" href="https://www.bonappetit.com/search?q=${q}" target="_blank" rel="noopener">Bon Appétit ›</a></div>
-  <p class="note" style="margin-left:4px">Gefällt dir ein Rezept, kopier den Link und importier es hier.</p>
-  <div class="lhead"><h2 style="margin:0">Meine Rezepte</h2><button class="btn sm" data-act="rnew">+ Importieren</button></div>
+`}
+ else if(S.fsub==='rezepte'){const q=encodeURIComponent(S.q||'');
+  body=`<div class="lhead" id="gemerkt"><h2 style="margin:0">Gemerkt</h2><span class="nav"><button class="btn sm" data-act="paste">Link einfügen</button><button class="btn sm" data-act="rnew">+ Neu</button></span></div>
+  ${S.saved.length?`<div class="recipes">${S.saved.map(savedCard).join('')}</div>`:`<p class="note" style="margin-left:4px">${IOS?'Reel, TikTok oder Rezeptseite gefunden? Dort auf Teilen → <b>Link kopieren</b>, dann hier auf <b>Link einfügen</b>. Screenshots gehen über + Neu.':'Reel, TikTok oder Rezeptseite gefunden? Dort auf Teilen → <b>Lockin</b>. Es landet hier, und die KI macht ein Rezept daraus.'}</p>`}
+  <div class="lhead"><h2 style="margin:0">Rezeptbuch</h2><span class="meta">${S.recipes.length} Rezepte</span></div>
   <div class="recipes">${S.recipes.map(r=>`<div class="card"><h3>${esc(r.n)}</h3><span class="meta">${[r.k?r.k+' kcal':'',r.t,`E ${r.p} / K ${r.c} / F ${r.f} g`].filter(Boolean).join(' · ')}</span><span style="font-size:15px">${r.ing.map(x=>inInv(x[0])?esc(x[0]):`<b>${esc(x[0])}</b>`).join(', ')}</span><span class="meta">Im Vorrat: ${r.ing.filter(x=>inInv(x[0])).length} von ${r.ing.length} Zutaten</span><div>${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
-   ${r.steps&&r.steps.length?`<details class="steps"><summary>Zubereitung</summary><ol>${r.ing.some(x=>x[2])?`<li class="zt">${r.ing.map(x=>esc((x[2]?x[2]+' ':'')+x[0])).join(', ')}</li>`:''}${r.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>${r.url?`<a href="${esc(r.url)}" target="_blank" rel="noopener">Original öffnen ›</a>`:''}</details>`:''}
-   <div class="acts" style="margin-top:4px"><button class="btn sm" data-act="ing" data-r="${r.id}">Fehlendes auf Liste</button><button class="btn sm" data-act="ate" data-r="${r.id}">Gegessen</button>${armBtn('r:'+r.id,'Löschen','Wirklich löschen?')}</div></div>`).join('')}</div>`}
+   ${r.note?`<span class="meta">✦ ${esc(r.note)}</span>`:''}
+   ${r.steps&&r.steps.length?`<details class="steps"><summary>Zubereitung</summary><ol>${r.ing.some(x=>x[2])?`<li class="zt">${r.ing.map(x=>esc((x[2]?x[2]+' ':'')+x[0])).join(', ')}</li>`:''}${r.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>${r.url?`<a href="${esc(r.url)}" target="_blank" rel="noopener">Original${r.src?' auf '+esc(r.src):''} öffnen ›</a>`:''}</details>`:r.url?`<a class="meta" href="${esc(r.url)}" target="_blank" rel="noopener">Original${r.src?' auf '+esc(r.src):''} öffnen ›</a>`:''}
+   <div class="acts" style="margin-top:4px"><button class="btn sm primary" data-act="zut" data-r="${r.id}">Zutaten</button><button class="btn sm" data-act="ate" data-r="${r.id}">Gegessen</button>${armBtn('r:'+r.id,'Löschen','Wirklich löschen?')}</div></div>`).join('')}</div>
+  <h2 style="margin-top:14px">Ideen finden</h2><form class="search" data-form="q"><input type="text" id="q" value="${esc(S.q||'')}" placeholder="z. B. Gnocchi, Curry, Meal-Prep" aria-label="Rezeptidee"><button class="btn sm">Suchen</button></form>
+  <div class="srcs"><a class="btn" href="https://www.recipetineats.com/?s=${q}" target="_blank" rel="noopener">RecipeTin Eats ›</a><a class="btn" href="https://www.chefkoch.de/rs/s0/${q}/Rezepte.html" target="_blank" rel="noopener">Chefkoch ›</a><a class="btn" href="https://www.bonappetit.com/search?q=${q}" target="_blank" rel="noopener">Bon Appétit ›</a></div>
+`}
  else if(S.fsub==='liste'){const open=S.list.map((x,i)=>[x,i]).filter(([x])=>!x[2]),got=S.list.map((x,i)=>[x,i]).filter(([x])=>x[2]).slice(0,12);
   const order=Object.keys(CATS);open.sort((p,q)=>order.indexOf(catOf(p[0][0],p[0][1]))-order.indexOf(catOf(q[0][0],q[0][1])));
   const tile=([x,i])=>`<button class="tile ${x[2]?'got':''}" style="--c:${CATS[catOf(x[0],x[1])]}" data-act="buy" data-i="${i}"><b>${esc(x[0][0])}</b>${esc(x[0])}</button>`;
@@ -308,10 +368,17 @@ function sheet(){const sh=$('sheet');
   ${AI?`<div class="acts"><button class="btn primary" data-act="feai" ${fe.busy?'disabled':''}>${fe.busy?'KI schätzt…':'✦ Nährwerte schätzen'}</button></div>${fe.hint?`<p class="note">✦ ${esc(fe.hint)}</p>`:''}`:'<p class="note">Mit API-Schlüssel schätzt die KI die Nährwerte aus deiner Beschreibung.</p>'}
   <div class="list">${[['k','Kalorien','kcal'],['p','Eiweiß','g'],['c','Kohlenhydrate','g'],['f','Fett','g']].map(([k,n,u])=>`<div class="row"><span class="label">${n} (${u})</span><input type="number" inputmode="numeric" data-fe="${k}" value="${esc(fe[k])}" placeholder="0" style="max-width:5em" aria-label="${n}"></div>`).join('')}</div>
   </div></div>`;return}
- if(ri){sh.innerHTML=`<div class="bsw"><div class="bs" role="dialog" aria-label="Rezept importieren"><div class="bh"><button class="link" data-act="riclose">Abbrechen</button><h3>Rezept importieren</h3><span style="width:64px"></span></div>
-  <div class="list"><div class="row"><textarea data-ri="src" rows="5" placeholder="Link einfügen (z. B. chefkoch.de/rezepte/…) oder den Rezepttext hineinkopieren" aria-label="Link oder Rezepttext">${esc(ri.src)}</textarea></div></div>
-  <div class="acts"><button class="btn primary" data-act="rigo" ${ri.busy||!AI?'disabled':''}>${ri.busy?'KI liest das Rezept…':'✦ Rezept übernehmen'}</button></div>
-  <p class="note">${AI?'Die KI holt Zutaten, Nährwerte und Schritte. Manche Seiten sperren den Abruf. Dann kopier einfach den Text des Rezepts hier hinein.':'Dafür brauchst du einen API-Schlüssel in den Einstellungen.'}</p>
+ if(zi){const r=recipe(zi.r);if(!r){zi=null;sheet();return}const onList=n=>S.list.some(x=>!x[2]&&x[0].toLowerCase()===n.toLowerCase()),n=r.ing.filter((_,k)=>zi.sel[k]).length,miss=r.ing.filter(x=>!inInv(x[0])).length;
+  sh.innerHTML=`<div class="bsw"><div class="bs" role="dialog" aria-label="Zutaten"><div class="bh"><button class="link" data-act="ziclose">Fertig</button><h3>Zutaten</h3><span style="width:64px"></span></div>
+  <p class="sub" style="margin:0 4px 8px"><b>${esc(r.n)}</b><br>${miss?`${miss} von ${r.ing.length} fehlen dir. Wähl aus, was auf die Einkaufsliste soll.`:'Alles im Vorrat.'}</p>
+  <div class="list">${r.ing.map((x,k)=>`<div class="row ${zi.sel[k]?'on':''}"><button class="check" data-act="zisel" data-i="${k}" aria-label="${esc(x[0])} auswählen" aria-pressed="${!!zi.sel[k]}">${CHECK}</button><span class="label">${esc(x[0])}${x[2]?`<small>${esc(x[2])}</small>`:''}</span>${inInv(x[0])?'<span class="badge">im Vorrat</span>':onList(x[0])?'<span class="badge">auf der Liste</span>':'<span class="badge warn">fehlt</span>'}</div>`).join('')}</div>
+  <div class="acts"><button class="btn primary" data-act="zigo" ${n?'':'disabled'}>${n?`${n} auf die Einkaufsliste`:'Nichts ausgewählt'}</button></div>
+  </div></div>`;return}
+ if(ri){sh.innerHTML=`<div class="bsw"><div class="bs" role="dialog" aria-label="Rezept merken"><div class="bh"><button class="link" data-act="riclose">Abbrechen</button><h3>${ri.sid?'Ergänzen':'Rezept merken'}</h3><button class="link" style="font-weight:700" data-act="rigo">${AI?'Los':'Merken'}</button></div>
+  <div class="list"><div class="row"><textarea data-ri="src" rows="6" placeholder="Link zum Reel, TikTok oder zur Rezeptseite, die Beschreibung aus dem Video oder einfach den Rezepttext" aria-label="Link oder Text">${esc(ri.src)}</textarea></div></div>
+  ${ri.imgs.length?`<div class="thumbs">${ri.imgs.map((m,k)=>`<button class="thumb" data-act="riimg" data-i="${k}" aria-label="Screenshot entfernen"><img src="${m}" alt="Screenshot"><b>×</b></button>`).join('')}</div>`:''}
+  <div class="acts"><label class="btn" for="rifile">Screenshots hinzufügen</label><button class="btn" data-act="ripaste">Aus Zwischenablage</button></div>
+  <p class="note">${AI?'Die KI holt Zutaten, Mengen, Nährwerte und Schritte. Bei Reels und TikToks liest sie die Beschreibung. Steht das Rezept nur im Video, mach Screenshots davon und häng sie an.':'Wird unter Gemerkt gespeichert. Mit API-Schlüssel in den Einstellungen macht die KI daraus ein Rezept.'}</p>
   </div></div>`;return}
  if(wk){const W=WORKOUTS[wk.w],e=W.ex[wk.i],sets=parseInt(e[1])||3,timed=/\d+\s*s\b/.test(e[1]);
   if(wk.fin){sh.innerHTML=`<div class="sheet"><div class="top"><span></span><button class="close" data-act="wkend">Fertig</button></div><div class="player"><h2>Geschafft</h2><div class="huge">${W.min}</div><p class="sub">Minuten ${esc(W.n)}. Im Kalender abgehakt.</p></div></div>`;return}
@@ -371,13 +438,14 @@ function loadImage(file,max){return new Promise((res,rej)=>{const img=new Image(
 const toBlob=c=>new Promise(r=>c.toBlob(r,'image/jpeg',.85));
 
 document.addEventListener('click',e=>{
- if(e.target.classList&&e.target.classList.contains('bsw')){add=null;fe=null;ri=null;sheet();return}
+ if(e.target.classList&&e.target.classList.contains('bsw')){add=null;fe=null;ri=null;zi=null;sheet();return}
  const b=e.target.closest('[data-act]');if(!b)return;const d=b.dataset,i=+d.i;
  if(d.act!=='arm'&&armed){armed=null}
  switch(d.act){
   case'tab':upd(()=>S.tab=d.t);scrollTo(0,0);break;
   case'arm':{if(armed!==d.k){armed=d.k;render();break}armed=null;
    if(d.k==='wipe'){S=fresh();setAI();flush();applyTheme();render();toast('Alle Daten gelöscht')}
+   else if(d.k.startsWith('s:')){const id=d.k.slice(2);upd(()=>{S.saved=S.saved.filter(x=>x.id!==id)})}
    else if(d.k.startsWith('r:')){const id=d.k.slice(2);upd(()=>{S.recipes=S.recipes.filter(r=>r.id!==id);for(const k in S.meals)if(S.meals[k]===id)delete S.meals[k]})}
    break}
   case'fab':add={type:'todo',t:'',date:S.tab==='kal'?S.sel:TODAY,time:'',rep:'none',days:[],cat:S.tab==='fit'?'fit':S.tab==='food'?'food':'gen',kcal:''};sheet();setTimeout(()=>{const i=document.querySelector('[data-add=t]');i&&i.focus()},30);break;
@@ -395,10 +463,23 @@ document.addEventListener('click',e=>{
    aiFood(f.n.trim()).then(r=>{Object.assign(f,{n:r.n,k:r.k,p:r.p,c:r.c,f:r.f,hint:r.hint})}).catch(e=>toast(aiError(e))).finally(()=>{f.busy=false;if(fe===f)sheet()});break}
   case'fesave':{if(!fe.n.trim()){document.querySelector('[data-fe=n]').focus();break}const f=fe;upd(()=>{logAdd(f);fe=null});toast(`${f.n} eingetragen`);break}
   case'fdel':upd(()=>{S.food.days[TODAY]=logOf(TODAY).filter(f=>f.id!==d.id)});break;
-  case'rnew':ri={src:''};sheet();setTimeout(()=>{const t=document.querySelector('[data-ri=src]');t&&t.focus()},30);break;
+  case'rnew':ri={src:'',imgs:[]};sheet();setTimeout(()=>{const t=document.querySelector('[data-ri=src]');t&&t.focus()},30);break;
+  case'sedit':{const x=S.saved.find(y=>y.id===d.id);if(!x)break;ri={sid:x.id,src:[x.url,x.title,x.text].filter(Boolean).join('\n'),imgs:[...x.imgs]};sheet();break}
+  case'sgo':runSaved(d.id);break;
+  case'zut':{const r=recipe(d.r);if(!r)break;const sel={};r.ing.forEach((x,k)=>{if(!inInv(x[0])&&!S.list.some(y=>!y[2]&&y[0].toLowerCase()===x[0].toLowerCase()))sel[k]=1});zi={r:r.id,sel};sheet();break}
+  case'zisel':zi.sel[i]=!zi.sel[i];sheet();break;
+  case'ziclose':zi=null;sheet();break;
+  case'zigo':{const r=recipe(zi.r),its=r.ing.filter((_,k)=>zi.sel[k]);upd(()=>{its.forEach(x=>addItem(x[0],x[1]));zi=null});toast(`${its.length} ${its.length===1?'Zutat':'Zutaten'} auf der Einkaufsliste`);break}
+  case'paste':pasteShared();break;
+  case'ripaste':navigator.clipboard.readText().then(t=>{if(!t.trim())return toast('Zwischenablage ist leer');ri.src=(ri.src.trim()?ri.src.trim()+'\n':'')+t.trim();sheet()}).catch(()=>toast('Kein Zugriff auf die Zwischenablage. Lang drücken und Einfügen.'));break;
+  case'riimg':ri.imgs.splice(i,1);sheet();break;
   case'riclose':ri=null;sheet();break;
-  case'rigo':{if(!ri.src.trim())break;ri.busy=true;sheet();const r0=ri;
-   aiRecipe(r0.src).then(r=>{if(!r){toast('Kein Rezept gefunden. Kopier den Rezepttext hinein.');return}upd(()=>{S.recipes.unshift(r);if(ri===r0)ri=null});toast(r.n+' gespeichert')}).catch(e=>toast(aiError(e))).finally(()=>{r0.busy=false;if(ri===r0)sheet()});break}
+  case'rigo':{const r0=ri,src=r0.src.trim();if(!src&&!r0.imgs.length){const t=document.querySelector('[data-ri=src]');t&&t.focus();break}
+   const m=src.match(URL_RE),url=m?m[0].replace(/[).,;!?]+$/,''):'',text=url?src.split(url).join(' ').trim():src;
+   ri=null;sheet();
+   if(r0.sid){const x=S.saved.find(y=>y.id===r0.sid);if(x){upd(()=>{x.url=url;x.title='';x.text=text;x.imgs=r0.imgs;x.st='';x.err=''});if(AI)runSaved(x.id);break}}
+   if(url&&(S.saved.some(x=>x.url===url)||S.recipes.some(r=>r.url===url))){toast('Hast du schon gespeichert');break}
+   const it={id:uid(),url,title:'',text,imgs:r0.imgs,d:TODAY,st:''};upd(()=>S.saved.unshift(it));if(AI)runSaved(it.id);else toast('Gemerkt');break}
   case'aineeds':aiBusy.needs=1;render();aiNeeds().then(r=>{if(r&&r.kcal>800){S.ai=r;save();toast('Neuer Tagesbedarf: '+num(r.kcal)+' kcal')}}).catch(e=>toast(aiError(e))).finally(()=>{delete aiBusy.needs;render()});break;
   case'aireset':upd(()=>S.ai=null);break;
   case'ktest':keyState='teste…';render();AI.ping().then(()=>{keyState='funktioniert ✓'}).catch(e=>{keyState='Fehler';toast(aiError(e))}).finally(render);break;
@@ -453,6 +534,9 @@ document.addEventListener('change',async e=>{const t=e.target;
  if(t.dataset.add&&add){add[t.dataset.add]=t.value;if(t.dataset.add==='rep'){if(t.value==='weekly'&&!add.days.length)add.days=[wdi(parse(add.date||TODAY))];sheet()}return}
  if(t.dataset.plan){upd(()=>{if(t.value)S.meals[t.dataset.plan]=t.value;else delete S.meals[t.dataset.plan]});return}
  if(t.id==='backupfile'&&t.files[0]){try{const s=migrate(JSON.parse(await t.files[0].text()));if(!s)throw new Error('format');S=s;setAI();await flush();applyTheme();render();toast('Backup eingespielt')}catch(err){toast('Diese Datei ist kein Lockin-Backup')}t.value='';return}
+ if(t.id==='rifile'&&t.files.length&&ri){const fs=[...t.files].slice(0,4-ri.imgs.length),r0=ri;t.value='';
+  for(const f of fs){try{r0.imgs.push((await loadImage(f,1200)).toDataURL('image/jpeg',.7))}catch(err){toast('Bild konnte nicht geladen werden')}}
+  if(ri===r0)sheet();return}
  if(t.id==='camfile'&&t.files[0]){const file=t.files[0];t.value='';const m=cam?cam.m:'foto';
   let c;try{c=await loadImage(file,m==='foto'?1200:1600)}catch(err){toast('Bild konnte nicht geladen werden');return}
   if(m==='foto'){const s=c.width>900?900/c.width:1,c2=document.createElement('canvas');c2.width=Math.round(c.width*s);c2.height=Math.round(c.height*s);c2.getContext('2d').drawImage(c,0,0,c2.width,c2.height);cam={m,img:c2.toDataURL('image/jpeg',.75),r:c2.height/c2.width};sheet();return}
@@ -482,5 +566,6 @@ document.addEventListener('visibilitychange',()=>{
 (async()=>{
  const s=migrate(await loadState());if(s)S=s;
  S.sel=S.sel||TODAY;setAI();applyTheme();render();persist();
+ takeShare();
  if('serviceWorker' in navigator&&import.meta.env.PROD)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
