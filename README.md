@@ -21,9 +21,9 @@ Unter **Ernährung → Rezepte** gibt es **Gemerkt** und das **Rezeptbuch**.
 
 ## Rezept-Katalog
 
-**Ernährung → Rezepte → Katalog**: 354 Rezepte mit Suche und Filtern, dazu knapp 1.200 Artikel im Zutatenkatalog der Einkaufsliste. **+ Rezeptbuch** übernimmt ein Rezept, **Zutaten** schickt Fehlendes auf die Einkaufsliste.
+**Ernährung → Rezepte → Katalog**: 425 Rezepte mit Suche und Filtern, dazu gut 1.200 Artikel im Zutatenkatalog der Einkaufsliste. **+ Rezeptbuch** übernimmt ein Rezept, **Zutaten** schickt Fehlendes auf die Einkaufsliste.
 
-- RecipeTin Eats, Andy Cooks und Chinese Cooking Demystified: Zutaten und Mengen nach der jeweiligen Rezeptseite (teils gerundet oder auf hiesige Zutaten angepasst), Schritte in eigenen Worten zusammengefasst.
+- RecipeTin Eats, Andy Cooks, Chinese Cooking Demystified und Özlem's Turkish Table: Zutaten und Mengen nach der jeweiligen Rezeptseite (teils gerundet oder auf hiesige Zutaten angepasst), Schritte in eigenen Worten zusammengefasst.
 - J. Kenji López-Alt, Fallow, Brad Leone und Bon Appétit: Idee und Link vom Video, dazu ein eigenes Grundrezept. Es ist in der App als solches gekennzeichnet und kann vom Original abweichen.
 - „ca.“ vor den kcal heißt: Nährwerte sind geschätzt.
 

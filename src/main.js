@@ -244,7 +244,7 @@ function recipeCard(r){const k=r.id.startsWith('k:'),mine=S.recipes.some(x=>x.ur
 /* Katalog: mitgelieferte Rezepte, werden erst beim Öffnen geladen */
 function openKatalog(){if(kat.all||kat.busy)return;kat.busy=true;kat.err=false;
  loadKatalog(catOf).then(a=>{kat.all=a}).catch(e=>{console.warn(e);kat.err=true}).finally(()=>{kat.busy=false;if(S.tab==='food'&&S.fsub==='rezepte')render()})}
-const KTAGS=['Hähnchen','Rind','Schwein','Lamm','Fisch','Vegetarisch','Vegan','Nudeln','Reis','Suppe','Salat','Beilage','Frühstück','Sauce','Snack','Backen','Dessert','Getränk','Schnell'];
+const KTAGS=['Türkisch','Mexikanisch','Thai','Hähnchen','Rind','Schwein','Lamm','Fisch','Vegetarisch','Vegan','Nudeln','Reis','Suppe','Salat','Beilage','Frühstück','Sauce','Snack','Backen','Dessert','Getränk','Schnell'];
 function katResults(){if(!kat.all)return `<p class="note" style="margin-left:4px">${kat.err?'Der Katalog konnte nicht geladen werden. <button class="link" data-act="kload">Nochmal</button>':'Katalog wird geladen…'}</p>`;
  const hits=searchKatalog(kat.all,kat);
  return `<p class="note" style="margin:8px 4px 10px">${num(hits.length)} ${hits.length===1?'Rezept':'Rezepte'}</p><div class="recipes">${hits.slice(0,kat.n).map(recipeCard).join('')}</div>${hits.length>kat.n?`<div class="acts"><button class="btn" data-act="kmore">Mehr anzeigen</button></div>`:''}`}
