@@ -258,3 +258,11 @@ input[type=date],input[type=time]{font-size:16px;background:transparent;border:0
 .ean .btn{background:#2c2c2e;color:var(--yfill)}
 .note a{color:var(--y)}
 .link:disabled{opacity:.4;cursor:default}
+
+/* Gemerkt: geteilte Reels, TikToks, Links und Screenshots */
+.saved .snip{font-size:14px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.thumbs img{width:64px;height:84px;object-fit:cover;border-radius:8px;display:block}
+.thumb{position:relative;border:0;padding:0;background:none;cursor:pointer}
+.thumb b{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:14px;line-height:20px;text-align:center}
+a.btn,label.btn{text-decoration:none;display:inline-flex;align-items:center}

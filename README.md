@@ -10,6 +10,15 @@ Persönliche Planner-App: Kalender mit endloser Mal- und Schreibseite, Ernährun
 
 Ab und zu unter Einstellungen → **Backup als Datei sichern**.
 
+## Rezepte aus Reels, TikToks und Websites
+
+Unter **Ernährung → Rezepte** gibt es **Gemerkt** und das **Rezeptbuch**.
+
+- **Android:** In Instagram, TikTok, YouTube oder im Browser auf Teilen → **Lockin**. Links, Texte und Screenshots landen unter Gemerkt.
+- **iPhone:** iOS lässt Web-Apps nicht im Teilen-Menü erscheinen. Dort auf Teilen → **Link kopieren**, dann in Lockin auf **Link einfügen**. Screenshots über **+ Neu**.
+- Mit API-Schlüssel macht die KI daraus ein Rezept (Zutaten, Mengen, Nährwerte, Schritte) und legt es ins Rezeptbuch. Bei Reels und TikToks liest sie die Beschreibung. Steht das Rezept nur im Video, Screenshots anhängen.
+- Im Rezeptbuch zeigt **Zutaten** alles, was du brauchst, was im Vorrat ist und was fehlt. Fehlendes auswählen und direkt auf die Einkaufsliste.
+
 ## KI
 
 Mit eigenem API-Schlüssel ruft die App Claude direkt vom Gerät aus auf (Modell `claude-opus-5-5`, strukturierte JSON-Antworten). Genutzt für: kcal-Schätzung von Fitness-Zielen, Tagesbedarf, Nährwerte aus einer Beschreibung, Kassenbon lesen, Barcode-Ziffern aus Fotos, Rezept-Import per Link (Web-Fetch) oder Text.
