@@ -19,6 +19,16 @@ Unter **Ernährung → Rezepte** gibt es **Gemerkt** und das **Rezeptbuch**.
 - Mit API-Schlüssel macht die KI daraus ein Rezept (Zutaten, Mengen, Nährwerte, Schritte) und legt es ins Rezeptbuch. Bei Reels und TikToks liest sie die Beschreibung. Steht das Rezept nur im Video, Screenshots anhängen.
 - Im Rezeptbuch zeigt **Zutaten** alles, was du brauchst, was im Vorrat ist und was fehlt. Fehlendes auswählen und direkt auf die Einkaufsliste.
 
+## Rezept-Katalog
+
+**Ernährung → Rezepte → Katalog**: 354 Rezepte mit Suche und Filtern, dazu knapp 1.200 Artikel im Zutatenkatalog der Einkaufsliste. **+ Rezeptbuch** übernimmt ein Rezept, **Zutaten** schickt Fehlendes auf die Einkaufsliste.
+
+- RecipeTin Eats, Andy Cooks und Chinese Cooking Demystified: Zutaten und Mengen nach der jeweiligen Rezeptseite (teils gerundet oder auf hiesige Zutaten angepasst), Schritte in eigenen Worten zusammengefasst.
+- J. Kenji López-Alt, Fallow, Brad Leone und Bon Appétit: Idee und Link vom Video, dazu ein eigenes Grundrezept. Es ist in der App als solches gekennzeichnet und kann vom Original abweichen.
+- „ca.“ vor den kcal heißt: Nährwerte sind geschätzt.
+
+Neue Rezepte: eine Zeile in `src/katalog/<quelle>.txt` (Format steht oben in `src/katalog.js`). Neue Zutaten: `src/zutaten.js`.
+
 ## KI
 
 Mit eigenem API-Schlüssel ruft die App Claude direkt vom Gerät aus auf (Modell `claude-opus-5-5`, strukturierte JSON-Antworten). Genutzt für: kcal-Schätzung von Fitness-Zielen, Tagesbedarf, Nährwerte aus einer Beschreibung, Kassenbon lesen, Barcode-Ziffern aus Fotos, Rezept-Import per Link (Web-Fetch) oder Text.

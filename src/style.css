@@ -34,7 +34,7 @@ h3{font-size:17px;font-weight:600;margin:0}
 .btn.primary{background:var(--yfill);color:#1c1c1e}
 .btn.sm{min-height:32px;padding:4px 10px;font-size:14px}
 .link{background:none;border:0;color:var(--y);cursor:pointer;padding:6px 0;font-size:15px;font-weight:500}
-input[type=text],input[type=number],select{font-size:16px;background:transparent;border:0;padding:10px 0;min-height:44px;width:100%}
+input[type=text],input[type=search],input[type=number],select{font-size:16px;background:transparent;border:0;padding:10px 0;min-height:44px;width:100%}
 input:focus,select:focus{outline:none}
 input::placeholder{color:var(--muted)}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--fill);border-radius:9px;padding:2px;margin:12px 0 4px}
@@ -266,3 +266,10 @@ input[type=date],input[type=time]{font-size:16px;background:transparent;border:0
 .thumb{position:relative;border:0;padding:0;background:none;cursor:pointer}
 .thumb b{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:14px;line-height:20px;text-align:center}
 a.btn,label.btn{text-decoration:none;display:inline-flex;align-items:center}
+.seg.sub{margin-top:10px}
+.pills{display:flex;gap:6px;overflow-x:auto;margin:10px -16px 0;padding:0 16px;scrollbar-width:none}
+.pills::-webkit-scrollbar{display:none}
+.pill{flex:none;border:0;background:var(--fill);color:var(--ink);border-radius:16px;min-height:34px;padding:0 13px;font-size:14px;font-weight:500;cursor:pointer}
+.pill[aria-pressed=true]{background:var(--yfill);color:#1c1c1e;font-weight:600}
+.ksrc{font-size:12px;font-weight:600;color:var(--y)}
+.recipes .meta{white-space:normal}

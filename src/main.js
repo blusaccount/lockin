@@ -2,6 +2,8 @@ import './style.css';
 import { loadState, saveState, persist } from './store.js';
 import { makeAI, aiError } from './ai.js';
 import { lookupBarcode, hasDetector, detect } from './food.js';
+import { loadKatalog, searchKatalog } from './katalog.js';
+import { CATALOG, categoryOf } from './zutaten.js';
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -34,22 +36,11 @@ const STARTER=[
  {id:'shak',n:'Shakshuka mit Feta',k:480,t:'25 min',p:26,c:30,f:28,tags:['vegetarisch','eine Pfanne'],ing:[['Eier','Milch & Käse'],['Paprika rot','Obst & Gemüse'],['Tomaten (Dose)','Vorrat & Konserven'],['Feta','Milch & Käse'],['Fladenbrot','Brot & Backwaren']],steps:[]},
  {id:'bowl',n:'Hähnchen-Bowl mit Süßkartoffel',k:610,t:'30 min',p:45,c:58,f:18,tags:['proteinreich'],ing:[['Hähnchenbrust','Fleisch, Fisch & Tofu'],['Süßkartoffel','Obst & Gemüse'],['Brokkoli','Obst & Gemüse'],['Joghurt','Milch & Käse'],['Sesam','Vorrat & Konserven']],steps:[]},
  {id:'oats',n:'Overnight Oats mit Beeren',k:420,t:'5 min',p:18,c:62,f:11,tags:['Frühstück'],ing:[['Haferflocken','Nudeln, Reis & Getreide'],['Skyr','Milch & Käse'],['Beeren (TK)','Tiefkühl']],steps:[]}];
-const CATALOG={'Obst & Gemüse':['Äpfel','Bananen','Birnen','Orangen','Zitronen','Limetten','Beeren','Trauben','Avocado','Tomaten','Cherrytomaten','Gurke','Paprika rot','Paprika gelb','Zucchini','Aubergine','Brokkoli','Blumenkohl','Spinat','Rucola','Salat','Möhren','Kartoffeln','Süßkartoffel','Zwiebeln','Rote Zwiebeln','Knoblauch','Ingwer','Champignons','Lauch','Frühlingszwiebeln','Kürbis','Rote Bete','Petersilie','Basilikum','Koriander','Chili'],
- 'Brot & Backwaren':['Vollkornbrot','Brötchen','Toast','Wraps','Fladenbrot','Knäckebrot','Bagels'],
- 'Milch & Käse':['Milch','Hafermilch','Skyr','Joghurt','Quark','Butter','Sahne','Schmand','Eier','Feta','Mozzarella','Parmesan','Gouda','Hüttenkäse','Frischkäse','Halloumi'],
- 'Fleisch, Fisch & Tofu':['Hähnchenbrust','Hackfleisch','Putenbrust','Lachsfilet','Thunfisch','Garnelen','Schinken','Tofu','Tempeh'],
- 'Tiefkühl':['Beeren (TK)','Erbsen (TK)','Spinat (TK)','Edamame','Gemüsemix (TK)','Pizza','Eis'],
- 'Nudeln, Reis & Getreide':['Spaghetti','Penne','Gnocchi','Reis','Basmatireis','Couscous','Bulgur','Quinoa','Haferflocken','Müsli','Mehl','Rote Linsen','Kichererbsen','Kidneybohnen'],
- 'Vorrat & Konserven':['Tomaten (Dose)','Passierte Tomaten','Tomatenmark','Kokosmilch','Kokosmilch light','Gemüsebrühe','Mais','Erdnussbutter','Honig','Marmelade','Nüsse','Walnüsse','Mandeln','Sesam','Chiasamen','Proteinpulver'],
- 'Gewürze & Öle':['Olivenöl','Rapsöl','Essig','Sojasauce','Salz','Pfeffer','Paprikapulver','Kreuzkümmel','Currypulver','Zimt','Oregano','Senf','Ketchup','Sriracha'],
- 'Snacks & Süßes':['Dunkle Schokolade','Reiswaffeln','Proteinriegel','Chips','Kekse','Trockenobst'],
- 'Getränke':['Mineralwasser','Kaffee','Tee','Orangensaft','Bier','Kombucha'],
- 'Haushalt & Drogerie':['Spülmittel','Müllbeutel','Küchenrolle','Klopapier','Waschmittel','Zahnpasta','Duschgel','Shampoo','Alufolie','Backpapier']};
 const CATS={'Obst & Gemüse':'#2e9e4f','Brot & Backwaren':'#b07a3c','Milch & Käse':'#2f7de1','Fleisch, Fisch & Tofu':'#e0453a','Tiefkühl':'#2aa5c0','Nudeln, Reis & Getreide':'#c27c0e','Vorrat & Konserven':'#e8780c','Gewürze & Öle':'#8e5b3c','Snacks & Süßes':'#e03a6f','Getränke':'#5856d6','Haushalt & Drogerie':'#7d7d83','Sonstiges':'#7d7d83'};
 const PLACE={'Obst & Gemüse':'Obst & Gemüse','Brot & Backwaren':'Vorratsschrank','Milch & Käse':'Kühlschrank','Fleisch, Fisch & Tofu':'Kühlschrank','Tiefkühl':'Tiefkühler','Nudeln, Reis & Getreide':'Vorratsschrank','Vorrat & Konserven':'Vorratsschrank','Gewürze & Öle':'Gewürzregal','Snacks & Süßes':'Vorratsschrank','Getränke':'Getränke','Haushalt & Drogerie':'Haushalt','Sonstiges':'Vorratsschrank'};
 const PLACES=['Kühlschrank','Obst & Gemüse','Tiefkühler','Vorratsschrank','Gewürzregal','Getränke','Haushalt'];
 const CATKEYS=Object.keys(CATS);
-function catOf(n,fb){const l=n.toLowerCase();for(const[c,a]of Object.entries(CATALOG))if(a.some(x=>x.toLowerCase()===l))return c;for(const[c,a]of Object.entries(CATALOG))if(a.some(x=>l.includes(x.toLowerCase())||x.toLowerCase().includes(l)&&l.length>3))return c;return CATS[fb]?fb:'Sonstiges'}
+function catOf(n,fb){return categoryOf(n)||(CATS[fb]?fb:'Sonstiges')}
 
 const ACT={sitzend:1.25,leicht:1.4,aktiv:1.55},ADJ={abnehmen:-400,halten:0,aufbauen:250};
 const ACTN={sitzend:'Sitzend (Büro)',leicht:'Leicht aktiv',aktiv:'Viel auf den Beinen'},GOALN={abnehmen:'Fett verlieren',halten:'Gewicht halten',aufbauen:'Muskeln aufbauen'};
@@ -60,7 +51,7 @@ const CHECK='<svg viewBox="0 0 14 14"><path d="M3 7.5l2.6 2.6L11 4.2"/></svg>';
 /* ---------- Zustand ---------- */
 const blankPage=()=>({h:1000,strokes:[],imgs:[],texts:[]});
 function fresh(){return{v:3,tab:'kal',mode:'tag',sel:TODAY,tool:'hand',lastDraw:'pen',color:'ink',paper:'dots',
- pages:{},food:{days:{}},fsub:'plan',meals:{},planOff:0,q:'',list:[],inv:[],saved:[],recipes:JSON.parse(JSON.stringify(STARTER)),
+ pages:{},food:{days:{}},fsub:'plan',meals:{},planOff:0,q:'',rsub:'',list:[],inv:[],saved:[],recipes:JSON.parse(JSON.stringify(STARTER)),
  equip:{kh:1,matte:1,band:1,stuhl:1},wp:['A','M','B','M','A',null,'M'],done:[],items:[],checks:{},ai:null,
  me:{w:75,h:180,a:27,sex:'m',act:'sitzend',goal:'halten',demo:1},
  set:{kh:'',theme:'system',key:''}}}
@@ -69,6 +60,7 @@ function migrate(s){if(!s||typeof s!=='object'||s.v!==3)return null;const f=fres
  s.set={...f.set,...s.set};s.food.days=s.food.days||{};s.saved.forEach(x=>{if(x.st==='busy')x.st=''});return s}
 let S=fresh(),AI=null,aiBusy={},armed=null;
 let cam=null,wk=null,timer=null,copied=false,add=null,fe=null,ri=null,zi=null;
+let kat={all:null,busy:false,err:false,q:'',src:'',tag:'',n:24};
 let saveT=null;
 function save(){clearTimeout(saveT);saveT=setTimeout(flush,400)}
 function flush(){clearTimeout(saveT);saveT=null;return saveState(S).catch(e=>{console.error(e);toast('Speichern fehlgeschlagen. Speicher voll?')})}
@@ -128,9 +120,9 @@ async function addShared(d){let title=String(d.title||'').trim(),text=String(d.t
  if(title&&text.includes(title))title='';
  const imgs=[];for(const b of (d.imgs||[]).slice(0,4)){try{imgs.push((await loadImage(b,1200)).toDataURL('image/jpeg',.7))}catch(e){}}
  if(!url&&!text&&!title&&!imgs.length){toast('Da war nichts drin');return null}
- if(url&&(S.saved.some(x=>x.url===url)||S.recipes.some(r=>r.url===url))){toast('Hast du schon gespeichert');S.tab='food';S.fsub='rezepte';render();return null}
+ if(url&&(S.saved.some(x=>x.url===url)||S.recipes.some(r=>r.url===url))){toast('Hast du schon gespeichert');S.tab='food';S.fsub='rezepte';S.rsub='';render();return null}
  const it={id:uid(),url,title:title.slice(0,120),text:text.slice(0,12000),imgs,d:TODAY,st:''};
- upd(()=>{S.saved.unshift(it);S.tab='food';S.fsub='rezepte'});
+ upd(()=>{S.saved.unshift(it);S.tab='food';S.fsub='rezepte';S.rsub=''});
  setTimeout(()=>{const el=$('gemerkt');el&&el.scrollIntoView({block:'start'})},60);
  if(AI)runSaved(it.id);else toast('Gemerkt. Mit API-Schlüssel macht die KI ein Rezept daraus.');
  return it}
@@ -162,7 +154,7 @@ function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout
 function addItem(n,c){n=n.trim();if(!n)return;const ex=S.list.find(x=>x[0].toLowerCase()===n.toLowerCase());if(ex){ex[2]=0;return}S.list.unshift([n,catOf(n,c),0])}
 const logOf=ds=>S.food.days[ds]||[];
 function logAdd(e){(S.food.days[TODAY]||(S.food.days[TODAY]=[])).push({id:uid(),n:e.n,k:+e.k||0,p:+e.p||0,c:+e.c||0,f:+e.f||0})}
-const recipe=id=>S.recipes.find(r=>r.id===id);
+const recipe=id=>S.recipes.find(r=>r.id===id)||(kat.all||[]).find(r=>r.id===id);
 function occurs(it,ds){if(ds<it.date)return false;if(it.rep==='daily')return true;if(it.rep==='weekly')return(it.days||[]).includes(wdi(parse(ds)));if(it.rep==='monthly')return parse(ds).getDate()===parse(it.date).getDate();return ds===it.date}
 const repTxt=it=>it.rep==='weekly'?(it.days||[]).map(i=>WD[i]).join(', '):it.rep==='none'?'':REPN[it.rep].toLowerCase();
 function burn(ds){let b=S.items.filter(it=>it.type==='todo'&&it.cat==='fit'&&+it.kcal&&(S.checks[it.id]||[]).includes(ds)).reduce((a,it)=>a+ +it.kcal,0);const w=S.wp[wdi(parse(ds))];if(w&&S.done.includes(ds))b+=WORKOUTS[w].kcal;return b}
@@ -244,6 +236,24 @@ function savedCard(x){const busy=x.st==='busy',head=x.title||(x.text?x.text.spli
  ${x.imgs.length?`<div class="thumbs">${x.imgs.map(m=>`<img src="${m}" alt="Screenshot">`).join('')}</div>`:''}
  ${busy?'<span class="meta">✦ KI liest den Beitrag…</span>':x.err?`<span class="meta" style="color:var(--red)">${esc(x.err)}</span>`:''}
  <div class="acts" style="margin-top:4px">${AI?`<button class="btn sm primary" data-act="sgo" data-id="${x.id}" ${busy?'disabled':''}>✦ Rezept daraus</button>`:''}<button class="btn sm" data-act="sedit" data-id="${x.id}">Ergänzen</button>${x.url?`<a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener">Öffnen ›</a>`:''}${armBtn('s:'+x.id,'Löschen','Wirklich löschen?')}</div></div>`}
+function recipeCard(r){const k=r.id.startsWith('k:'),mine=S.recipes.some(x=>x.url&&x.url===r.url);
+ return `<div class="card">${k?`<a class="ksrc" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.src)} ↗</a>`:''}<h3>${esc(r.n)}</h3><span class="meta">${[r.k?(r.est?'ca. ':'')+r.k+' kcal':'',r.t,`E ${r.p} / K ${r.c} / F ${r.f} g`,r.port?(r.port===1?'1 Portion':`${r.port} Portionen, Werte pro Portion`):''].filter(Boolean).join(' · ')}</span><span style="font-size:15px">${r.ing.map(x=>inInv(x[0])?esc(x[0]):`<b>${esc(x[0])}</b>`).join(', ')}</span><span class="meta">Im Vorrat: ${r.ing.filter(x=>inInv(x[0])).length} von ${r.ing.length} Zutaten</span><div>${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
+   ${r.note?`<span class="meta">✦ ${esc(r.note)}</span>`:''}
+   ${r.steps&&r.steps.length?`<details class="steps"><summary>Zubereitung</summary><ol>${r.ing.some(x=>x[2])?`<li class="zt">${r.ing.map(x=>esc((x[2]?x[2]+' ':'')+x[0])).join(', ')}</li>`:''}${r.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>${r.url?`<a href="${esc(r.url)}" target="_blank" rel="noopener">Original${r.src?' auf '+esc(r.src):''} öffnen ›</a>`:''}</details>`:r.url?`<a class="meta" href="${esc(r.url)}" target="_blank" rel="noopener">Original${r.src?' auf '+esc(r.src):''} öffnen ›</a>`:''}
+   <div class="acts" style="margin-top:4px">${k?`<button class="btn sm primary" data-act="kadd" data-r="${esc(r.id)}" ${mine?'disabled':''}>${mine?'Im Rezeptbuch':'+ Rezeptbuch'}</button><button class="btn sm" data-act="zut" data-r="${esc(r.id)}">Zutaten</button>`:`<button class="btn sm primary" data-act="zut" data-r="${r.id}">Zutaten</button><button class="btn sm" data-act="ate" data-r="${r.id}">Gegessen</button>${armBtn('r:'+r.id,'Löschen','Wirklich löschen?')}`}</div></div>`}
+/* Katalog: mitgelieferte Rezepte, werden erst beim Öffnen geladen */
+function openKatalog(){if(kat.all||kat.busy)return;kat.busy=true;kat.err=false;
+ loadKatalog(catOf).then(a=>{kat.all=a}).catch(e=>{console.warn(e);kat.err=true}).finally(()=>{kat.busy=false;if(S.tab==='food'&&S.fsub==='rezepte')render()})}
+const KTAGS=['Hähnchen','Rind','Schwein','Lamm','Fisch','Vegetarisch','Vegan','Nudeln','Reis','Suppe','Salat','Beilage','Frühstück','Sauce','Snack','Backen','Dessert','Getränk','Schnell'];
+function katResults(){if(!kat.all)return `<p class="note" style="margin-left:4px">${kat.err?'Der Katalog konnte nicht geladen werden. <button class="link" data-act="kload">Nochmal</button>':'Katalog wird geladen…'}</p>`;
+ const hits=searchKatalog(kat.all,kat);
+ return `<p class="note" style="margin:8px 4px 10px">${num(hits.length)} ${hits.length===1?'Rezept':'Rezepte'}</p><div class="recipes">${hits.slice(0,kat.n).map(recipeCard).join('')}</div>${hits.length>kat.n?`<div class="acts"><button class="btn" data-act="kmore">Mehr anzeigen</button></div>`:''}`}
+function katalogView(){openKatalog();const srcs=kat.all?[...new Set(kat.all.map(r=>r.src))].sort():[];
+ const pill=(on,act,v,n)=>`<button class="pill" data-act="${act}" data-v="${esc(v)}" aria-pressed="${on}">${esc(n)}</button>`;
+ return `<div class="search" style="margin-top:12px"><input type="search" id="kq" value="${esc(kat.q)}" placeholder="Gericht oder Zutat, z. B. Tofu Chili" aria-label="Katalog durchsuchen" autocomplete="off"></div>
+ <div class="pills" id="ksrcs">${pill(!kat.src,'ksrc','','Alle Quellen')}${srcs.map(x=>pill(kat.src===x,'ksrc',x,x)).join('')}</div>
+ <div class="pills" id="ktags">${pill(!kat.tag,'ktag','','Alles')}${KTAGS.map(x=>pill(kat.tag===x,'ktag',x,x)).join('')}</div>
+ <div id="kres">${katResults()}</div>`}
 function ernaehrung(){
  const log=logOf(TODAY),eaten=log.reduce((a,f)=>a+f.k,0),bu=burn(TODAY),N=needs(),goal=N.kcal+bu;
  const head=`<div class="head"><div><h1>Ernährung</h1><p class="sub">Planen, einkaufen, essen</p></div></div>
@@ -267,16 +277,13 @@ function ernaehrung(){
   <div style="margin-top:10px"><button class="btn" data-act="planlist">Fehlende Zutaten der Woche auf die Liste</button></div>
 `}
  else if(S.fsub==='rezepte'){const q=encodeURIComponent(S.q||'');
-  body=`<div class="lhead" id="gemerkt"><h2 style="margin:0">Gemerkt</h2><span class="nav"><button class="btn sm" data-act="paste">Link einfügen</button><button class="btn sm" data-act="rnew">+ Neu</button></span></div>
+  body=`<div class="seg sub">${[['','Meine Rezepte'],['kat','Katalog']].map(([v,n])=>`<button data-act="rsub" data-s="${v}" aria-pressed="${(S.rsub||'')===v}">${n}</button>`).join('')}</div>`+(S.rsub==='kat'?katalogView():`<div class="lhead" id="gemerkt"><h2 style="margin:0">Gemerkt</h2><span class="nav"><button class="btn sm" data-act="paste">Link einfügen</button><button class="btn sm" data-act="rnew">+ Neu</button></span></div>
   ${S.saved.length?`<div class="recipes">${S.saved.map(savedCard).join('')}</div>`:`<p class="note" style="margin-left:4px">${IOS?'Reel, TikTok oder Rezeptseite gefunden? Dort auf Teilen → <b>Link kopieren</b>, dann hier auf <b>Link einfügen</b>. Screenshots gehen über + Neu.':'Reel, TikTok oder Rezeptseite gefunden? Dort auf Teilen → <b>Lockin</b>. Es landet hier, und die KI macht ein Rezept daraus.'}</p>`}
   <div class="lhead"><h2 style="margin:0">Rezeptbuch</h2><span class="meta">${S.recipes.length} Rezepte</span></div>
-  <div class="recipes">${S.recipes.map(r=>`<div class="card"><h3>${esc(r.n)}</h3><span class="meta">${[r.k?r.k+' kcal':'',r.t,`E ${r.p} / K ${r.c} / F ${r.f} g`].filter(Boolean).join(' · ')}</span><span style="font-size:15px">${r.ing.map(x=>inInv(x[0])?esc(x[0]):`<b>${esc(x[0])}</b>`).join(', ')}</span><span class="meta">Im Vorrat: ${r.ing.filter(x=>inInv(x[0])).length} von ${r.ing.length} Zutaten</span><div>${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
-   ${r.note?`<span class="meta">✦ ${esc(r.note)}</span>`:''}
-   ${r.steps&&r.steps.length?`<details class="steps"><summary>Zubereitung</summary><ol>${r.ing.some(x=>x[2])?`<li class="zt">${r.ing.map(x=>esc((x[2]?x[2]+' ':'')+x[0])).join(', ')}</li>`:''}${r.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>${r.url?`<a href="${esc(r.url)}" target="_blank" rel="noopener">Original${r.src?' auf '+esc(r.src):''} öffnen ›</a>`:''}</details>`:r.url?`<a class="meta" href="${esc(r.url)}" target="_blank" rel="noopener">Original${r.src?' auf '+esc(r.src):''} öffnen ›</a>`:''}
-   <div class="acts" style="margin-top:4px"><button class="btn sm primary" data-act="zut" data-r="${r.id}">Zutaten</button><button class="btn sm" data-act="ate" data-r="${r.id}">Gegessen</button>${armBtn('r:'+r.id,'Löschen','Wirklich löschen?')}</div></div>`).join('')}</div>
+  <div class="recipes">${S.recipes.map(recipeCard).join('')}</div>
   <h2 style="margin-top:14px">Ideen finden</h2><form class="search" data-form="q"><input type="text" id="q" value="${esc(S.q||'')}" placeholder="z. B. Gnocchi, Curry, Meal-Prep" aria-label="Rezeptidee"><button class="btn sm">Suchen</button></form>
   <div class="srcs"><a class="btn" href="https://www.recipetineats.com/?s=${q}" target="_blank" rel="noopener">RecipeTin Eats ›</a><a class="btn" href="https://www.chefkoch.de/rs/s0/${q}/Rezepte.html" target="_blank" rel="noopener">Chefkoch ›</a><a class="btn" href="https://www.bonappetit.com/search?q=${q}" target="_blank" rel="noopener">Bon Appétit ›</a></div>
-`}
+`)}
  else if(S.fsub==='liste'){const open=S.list.map((x,i)=>[x,i]).filter(([x])=>!x[2]),got=S.list.map((x,i)=>[x,i]).filter(([x])=>x[2]).slice(0,12);
   const order=Object.keys(CATS);open.sort((p,q)=>order.indexOf(catOf(p[0][0],p[0][1]))-order.indexOf(catOf(q[0][0],q[0][1])));
   const tile=([x,i])=>`<button class="tile ${x[2]?'got':''}" style="--c:${CATS[catOf(x[0],x[1])]}" data-act="buy" data-i="${i}"><b>${esc(x[0][0])}</b>${esc(x[0])}</button>`;
@@ -466,6 +473,13 @@ document.addEventListener('click',e=>{
   case'rnew':ri={src:'',imgs:[]};sheet();setTimeout(()=>{const t=document.querySelector('[data-ri=src]');t&&t.focus()},30);break;
   case'sedit':{const x=S.saved.find(y=>y.id===d.id);if(!x)break;ri={sid:x.id,src:[x.url,x.title,x.text].filter(Boolean).join('\n'),imgs:[...x.imgs]};sheet();break}
   case'sgo':runSaved(d.id);break;
+  case'rsub':upd(()=>S.rsub=d.s);break;
+  case'kload':openKatalog();render();break;
+  case'kmore':kat.n+=24;$('kres').innerHTML=katResults();break;
+  case'ksrc':case'ktag':{const box=b.parentElement;kat[d.act.slice(1)]=d.v;kat.n=24;box.querySelectorAll('.pill').forEach(x=>x.setAttribute('aria-pressed',x===b));$('kres').innerHTML=katResults();break}
+  case'kadd':{const r=recipe(d.r);if(!r||S.recipes.some(x=>x.url===r.url))break;
+   S.recipes.unshift({id:uid(),n:r.n,k:r.k,t:r.t,p:r.p,c:r.c,f:r.f,tags:r.tags,ing:r.ing.map(x=>[...x]),steps:[...r.steps],url:r.url,src:r.src,port:r.port,est:r.est,note:r.note||''});save();
+   $('kres').innerHTML=katResults();toast(r.n+' ist im Rezeptbuch');break}
   case'zut':{const r=recipe(d.r);if(!r)break;const sel={};r.ing.forEach((x,k)=>{if(!inInv(x[0])&&!S.list.some(y=>!y[2]&&y[0].toLowerCase()===x[0].toLowerCase()))sel[k]=1});zi={r:r.id,sel};sheet();break}
   case'zisel':zi.sel[i]=!zi.sel[i];sheet();break;
   case'ziclose':zi=null;sheet();break;
@@ -524,6 +538,7 @@ document.addEventListener('click',e=>{
    cam=null;S.tab='kal';S.mode='tag';S.sel=k});setTimeout(()=>{const im=document.querySelector('#ov img:last-of-type');im&&im.scrollIntoView({block:'center'})},50);break;
  }});
 document.addEventListener('input',e=>{const t=e.target;
+ if(t.id==='kq'){kat.q=t.value;kat.n=24;$('kres').innerHTML=katResults();return}
  if(t.id==='item'){const r=$('catres');if(r)r.innerHTML=catTiles(t.value);return}
  const k=t.dataset&&t.dataset.add;if(k&&add&&k!=='rep'){add[k]=t.value;return}
  if(t.dataset.fe&&fe){fe[t.dataset.fe]=t.value;return}
