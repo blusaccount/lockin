@@ -29,6 +29,12 @@ Unter **Ernährung → Rezepte** gibt es **Gemerkt** und das **Rezeptbuch**.
 
 Neue Rezepte: eine Zeile in `src/katalog/<quelle>.txt` (Format steht oben in `src/katalog.js`). Neue Zutaten: `src/zutaten.js`.
 
+## Training ohne Planung
+
+**Fitness → Jetzt loslegen**: 5, 10 oder 20 Minuten antippen, die App wählt die Übungen und führt mit Timer und Ton durch (40 s Übung, 20 s Pause). Der Standard kommt ohne Geräte und ohne Springen aus. **Leichter** zeigt eine einfachere Variante und merkt sie sich. Wer früher aufhört, bekommt die geschafften Minuten trotzdem eingetragen.
+
+Neue Übungen: eine Zeile in `src/schnell.js`.
+
 ## KI
 
 Mit eigenem API-Schlüssel ruft die App Claude direkt vom Gerät aus auf (Modell `claude-opus-5-5`, strukturierte JSON-Antworten). Genutzt für: kcal-Schätzung von Fitness-Zielen, Tagesbedarf, Nährwerte aus einer Beschreibung, Kassenbon lesen, Barcode-Ziffern aus Fotos, Rezept-Import per Link (Web-Fetch) oder Text.

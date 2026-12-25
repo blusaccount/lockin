@@ -3,6 +3,7 @@ import { loadState, saveState, persist } from './store.js';
 import { makeAI, aiError } from './ai.js';
 import { lookupBarcode, hasDetector, detect } from './food.js';
 import { loadKatalog, searchKatalog } from './katalog.js';
+import { LENGTHS, WORK, REST, READY, build, kcalFor, unlockSound, beep, keepAwake } from './schnell.js';
 import { CATALOG, categoryOf } from './zutaten.js';
 
 const $=id=>document.getElementById(id);
@@ -53,13 +54,14 @@ const blankPage=()=>({h:1000,strokes:[],imgs:[],texts:[]});
 function fresh(){return{v:3,tab:'kal',mode:'tag',sel:TODAY,tool:'hand',lastDraw:'pen',color:'ink',paper:'dots',
  pages:{},food:{days:{}},fsub:'plan',meals:{},planOff:0,q:'',rsub:'',list:[],inv:[],saved:[],recipes:JSON.parse(JSON.stringify(STARTER)),
  equip:{kh:1,matte:1,band:1,stuhl:1},wp:['A','M','B','M','A',null,'M'],done:[],items:[],checks:{},ai:null,
+ quick:{log:[],turn:0,gear:0,mute:0,easy:{}},
  me:{w:75,h:180,a:27,sex:'m',act:'sitzend',goal:'halten',demo:1},
  set:{kh:'',theme:'system',key:''}}}
 function migrate(s){if(!s||typeof s!=='object'||s.v!==3)return null;const f=fresh();
  for(const k of Object.keys(f))if(s[k]===undefined)s[k]=f[k];
- s.set={...f.set,...s.set};s.food.days=s.food.days||{};s.saved.forEach(x=>{if(x.st==='busy')x.st=''});return s}
+ s.set={...f.set,...s.set};s.quick={...f.quick,...s.quick};s.food.days=s.food.days||{};s.saved.forEach(x=>{if(x.st==='busy')x.st=''});return s}
 let S=fresh(),AI=null,aiBusy={},armed=null;
-let cam=null,wk=null,timer=null,copied=false,add=null,fe=null,ri=null,zi=null;
+let cam=null,wk=null,qk=null,qkT=null,timer=null,copied=false,add=null,fe=null,ri=null,zi=null;
 let kat={all:null,busy:false,err:false,q:'',src:'',tag:'',n:24};
 let saveT=null;
 function save(){clearTimeout(saveT);saveT=setTimeout(flush,400)}
@@ -157,11 +159,13 @@ function logAdd(e){(S.food.days[TODAY]||(S.food.days[TODAY]=[])).push({id:uid(),
 const recipe=id=>S.recipes.find(r=>r.id===id)||(kat.all||[]).find(r=>r.id===id);
 function occurs(it,ds){if(ds<it.date)return false;if(it.rep==='daily')return true;if(it.rep==='weekly')return(it.days||[]).includes(wdi(parse(ds)));if(it.rep==='monthly')return parse(ds).getDate()===parse(it.date).getDate();return ds===it.date}
 const repTxt=it=>it.rep==='weekly'?(it.days||[]).map(i=>WD[i]).join(', '):it.rep==='none'?'':REPN[it.rep].toLowerCase();
-function burn(ds){let b=S.items.filter(it=>it.type==='todo'&&it.cat==='fit'&&+it.kcal&&(S.checks[it.id]||[]).includes(ds)).reduce((a,it)=>a+ +it.kcal,0);const w=S.wp[wdi(parse(ds))];if(w&&S.done.includes(ds))b+=WORKOUTS[w].kcal;return b}
+function burn(ds){let b=S.items.filter(it=>it.type==='todo'&&it.cat==='fit'&&+it.kcal&&(S.checks[it.id]||[]).includes(ds)).reduce((a,it)=>a+ +it.kcal,0);const w=S.wp[wdi(parse(ds))];if(w&&S.done.includes(ds))b+=WORKOUTS[w].kcal;return b+S.quick.log.filter(q=>q.d===ds).reduce((a,q)=>a+q.kcal,0)}
+const trained=ds=>S.done.includes(ds)||S.quick.log.some(q=>q.d===ds);
 function todoRows(ds,filter){const tds=S.items.filter(it=>it.type==='todo'&&occurs(it,ds)&&(!filter||filter(it)));
  return tds.map(it=>{const on=(S.checks[it.id]||[]).includes(ds),r=repTxt(it);return `<div class="row ${on?'on done':''}"><button class="check" data-act="todo" data-id="${it.id}" data-d="${ds}" aria-label="abhaken">${CHECK}</button><span class="label" data-act="edit" data-id="${it.id}">${esc(it.t)}<small>${[CATN[it.cat],r].filter(Boolean).join(' · ')}</small></span>${aiBusy[it.id]?'<span class="meta">✦ schätzt…</span>':it.cat==='fit'&&+it.kcal?`<span class="meta">${+it.kcal} kcal</span>`:''}</div>`}).join('')}
 function events(ds){const i=wdi(parse(ds)),out=[];
  const w=S.wp[i];if(w)out.push(['',WORKOUTS[w].n+(S.done.includes(ds)?' ✓':''),'var(--green)']);
+ S.quick.log.filter(q=>q.d===ds).forEach(q=>out.push(['',`Schnelltraining ${q.min} min ✓`,'var(--green)']));
  const r=recipe(S.meals[ds]);if(r)out.push(['','Essen: '+r.n,'var(--yfill)']);
  S.items.filter(it=>it.type!=='todo'&&occurs(it,ds)).forEach(it=>out.push([it.time,(it.type==='reminder'?'Erinnerung: ':'')+it.t,it.type==='reminder'?'var(--red)':'var(--blue)',it.id]));
  return out.sort((a,b)=>a[0].localeCompare(b[0]))}
@@ -304,15 +308,19 @@ function ernaehrung(){
 /* ---------- Fitness ---------- */
 function fitness(){
  const t=new Date(),i=wdi(t),w=S.wp[i],m=monday(t);
- const monthDone=S.done.filter(d=>d.slice(0,7)===TODAY.slice(0,7)).length;
- let streak=0;for(let k=0;k<120;k++){const d=addD(t,-k);if(!S.wp[wdi(d)])continue;if(S.done.includes(iso(d)))streak++;else if(k>0)break}
+ const monthDone=S.done.filter(d=>d.slice(0,7)===TODAY.slice(0,7)).length+S.quick.log.filter(q=>q.d.slice(0,7)===TODAY.slice(0,7)).length;
+ let streak=0;for(let k=0;k<120;k++){const d=addD(t,-k);if(trained(iso(d)))streak++;else if(k>0&&S.wp[wdi(d)])break}
+ const quickToday=S.quick.log.filter(q=>q.d===TODAY).reduce((a,q)=>a+q.min,0);
  const W=w?WORKOUTS[w]:null;
  const exRow=(e,j)=>{const need=e[2].split(' '),miss=need.filter(n=>!S.equip[n]);return `<div class="row ex ${miss.length?'off':''}"><span class="n">${j+1}</span><span>${esc(e[0])}<small>${need.map(n=>EQUIP.find(q=>q[0]===n)[1]).join(' · ')}${miss.length?' · fehlt gerade':''}</small></span><span class="meta">${esc(e[1])}</span></div>`};
  return `<div class="head"><div><h1>Fitness</h1><p class="sub">Bodyweight zu Hause</p></div></div>
- <div class="two" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:14px"><div class="card" style="margin:0"><span class="sub" style="margin:0">Diesen Monat</span><div class="big">${monthDone} <small>Workouts</small></div></div><div class="card" style="margin:0"><span class="sub" style="margin:0">In Folge</span><div class="big">${streak} <small>geplante Tage</small></div></div></div>
- <div class="wkplan">${S.wp.map((p,k)=>{const ds=iso(addD(m,k));return `<button data-act="wpc" data-i="${k}" class="${ds===TODAY?'t':''} ${S.done.includes(ds)?'ok':''}" aria-label="${WD[k]}: ${p?WORKOUTS[p].n:'Pause'}, antippen zum Ändern">${WD[k]}<b>${p?(p==='M'?'Mob':p):'–'}</b></button>`}).join('')}</div>
+ <div class="card quick"><h2>Jetzt loslegen</h2><p class="sub">${quickToday?`Heute schon ${quickToday} min geschafft. Lust auf mehr?`:'Kein Plan nötig. Zeit antippen, die App führt dich durch.'}</p>
+ <div class="qlen">${LENGTHS.map(n=>`<button data-act="qstart" data-n="${n}" aria-label="${n} Minuten Training starten"><b>${n}</b>min</button>`).join('')}</div>
+ <div class="seg">${[[0,'Ohne Geräte'],[1,'Mit Geräten']].map(([v,n])=>`<button data-act="qgear" data-v="${v}" aria-pressed="${!!S.quick.gear===!!v}">${n}</button>`).join('')}</div></div>
+ <div class="two" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:14px"><div class="card" style="margin:0"><span class="sub" style="margin:0">Diesen Monat</span><div class="big">${monthDone} <small>Workouts</small></div></div><div class="card" style="margin:0"><span class="sub" style="margin:0">In Folge</span><div class="big">${streak} <small>${streak===1?'Trainingstag':'Trainingstage'}</small></div></div></div>
+ <div class="wkplan">${S.wp.map((p,k)=>{const ds=iso(addD(m,k));return `<button data-act="wpc" data-i="${k}" class="${ds===TODAY?'t':''} ${trained(ds)?'ok':''}" aria-label="${WD[k]}: ${p?WORKOUTS[p].n:'Pause'}, antippen zum Ändern">${WD[k]}<b>${p?(p==='M'?'Mob':p):'–'}</b></button>`}).join('')}</div>
  <p class="note" style="margin:6px 4px 0">Tag antippen, um den Wochenplan zu ändern: A, B, Mobility oder Pause.</p>
- <h2>Heute: ${W?esc(W.n):'Ruhetag'}</h2>
+ <h2>Heute im Plan: ${W?esc(W.n):'Ruhetag'}</h2>
  ${W?`<div class="list">${W.ex.map(exRow).join('')}</div><div class="acts"><button class="btn primary" data-act="wkstart" data-w="${w}">${S.done.includes(TODAY)?'Nochmal starten':'Workout starten'} · ${W.min} min</button></div>`:'<div class="card"><p style="margin:0">Heute ist Pause. Ein Spaziergang zählt trotzdem.</p></div>'}
  ${(()=>{const r=todoRows(TODAY,it=>it.cat==='fit');return r?`<h2>Fitness-Ziele heute</h2><div class="list">${r}</div><p class="note" style="margin-left:4px">Abgehakte Ziele und Workouts erhöhen dein Kalorienbudget unter Ernährung. Werte sind grobe Schätzungen.</p>`:''})()}
  <h2>Meine Ausrüstung</h2><div class="eq">${EQUIP.map(([id,n])=>`<button data-act="eq" data-e="${id}" aria-pressed="${!!S.equip[id]}">${n}</button>`).join('')}</div>
@@ -387,6 +395,7 @@ function sheet(){const sh=$('sheet');
   <div class="acts"><label class="btn" for="rifile">Screenshots hinzufügen</label><button class="btn" data-act="ripaste">Aus Zwischenablage</button></div>
   <p class="note">${AI?'Die KI holt Zutaten, Mengen, Nährwerte und Schritte. Bei Reels und TikToks liest sie die Beschreibung. Steht das Rezept nur im Video, mach Screenshots davon und häng sie an.':'Wird unter Gemerkt gespeichert. Mit API-Schlüssel in den Einstellungen macht die KI daraus ein Rezept.'}</p>
   </div></div>`;return}
+ if(qk){sh.innerHTML=quickSheet();return}
  if(wk){const W=WORKOUTS[wk.w],e=W.ex[wk.i],sets=parseInt(e[1])||3,timed=/\d+\s*s\b/.test(e[1]);
   if(wk.fin){sh.innerHTML=`<div class="sheet"><div class="top"><span></span><button class="close" data-act="wkend">Fertig</button></div><div class="player"><h2>Geschafft</h2><div class="huge">${W.min}</div><p class="sub">Minuten ${esc(W.n)}. Im Kalender abgehakt.</p></div></div>`;return}
   sh.innerHTML=`<div class="sheet"><div class="top"><span class="sub" style="color:#8d8d93">${esc(W.n)} · Übung ${wk.i+1} von ${W.ex.length}</span><button class="close" data-act="wkend">Beenden</button></div>
@@ -424,6 +433,30 @@ function tick(){clearInterval(timer);timer=setInterval(()=>{if(!wk){clearInterva
 function setDone(){const W=WORKOUTS[wk.w],e=W.ex[wk.i],sets=parseInt(e[1])||3;wk.run=false;wk.left=null;
  if(wk.set<sets){wk.set++;wk.rest=60}else if(wk.i<W.ex.length-1){wk.i++;wk.set=1;wk.rest=60}else{wk.fin=true;if(!S.done.includes(TODAY))S.done.push(TODAY);save()}
  sheet();if(wk.rest>0)tick()}
+
+/* ---------- Schnellstart-Training ---------- */
+const qName=e=>e.easy&&S.quick.easy[e.id]?e.easy:[e.n,e.how];
+const qLeft=()=>qk.paused?qk.left:Math.max(0,Math.ceil((qk.end-Date.now())/1000));
+const qTone=(f,l)=>{if(!S.quick.mute)beep(f,l)};
+function qPhase(ph){qk.ph=ph;qk.half=false;qk.last=null;const n={ready:READY,work:WORK,rest:REST}[ph];qk.left=n;qk.end=Date.now()+n*1000}
+function quickStart(min){unlockSound();qk={min,ex:build(min,{gear:!!S.quick.gear,equip:S.equip,turn:S.quick.turn}),i:0,count:0,paused:false};qPhase('ready');keepAwake(true);clearInterval(qkT);qkT=setInterval(quickTick,200);sheet()}
+function quickTick(){if(!qk||qk.fin||qk.paused)return;const l=qLeft();if(l===qk.last)return;qk.last=l;
+ if(l<=0){if(qk.ph==='work'){qk.count++;quickNext()}else{qPhase('work');qTone(1175,.35);sheet()}return}
+ if(l<=3)qTone(660,.1);
+ if(qk.ph==='work'&&qk.ex[qk.i].sides&&!qk.half&&l<=WORK/2){qk.half=true;qTone(988,.3);sheet();return}
+ const c=$('clock');if(c)c.textContent=l}
+function quickNext(){if(qk.i<qk.ex.length-1){qk.i++;qPhase('rest');qTone(784,.3);sheet()}else quickFinish()}
+function quickPause(on){if(!qk||qk.fin||qk.paused===on)return;if(on){qk.left=qLeft();qk.paused=true;keepAwake(false)}else{unlockSound();qk.paused=false;qk.end=Date.now()+qk.left*1000;keepAwake(true)}sheet()}
+function quickFinish(){clearInterval(qkT);keepAwake(false);if(!qk.count){qk=null;render();return}
+ qk.fin=true;S.quick.log.push({d:TODAY,min:qk.count,kcal:kcalFor(qk.count,+S.me.w)});S.quick.turn++;flush();qTone(1318,.5);render()}
+function quickSheet(){
+ if(qk.fin)return `<div class="sheet"><div class="top"><span></span><button class="close" data-act="qclose">Fertig</button></div><div class="player"><h2>Geschafft</h2><div class="huge">${qk.count}</div><p class="sub">${qk.count===1?'Minute':'Minuten'} trainiert. Im Kalender eingetragen.</p></div></div>`;
+ const e=qk.ex[qk.i],[n,how]=qName(e),work=qk.ph==='work';
+ return `<div class="sheet"><div class="top"><span class="sub" style="color:#8d8d93">Übung ${qk.i+1} von ${qk.ex.length}</span><span class="nav"><button class="close" data-act="qmute" aria-pressed="${!S.quick.mute}">${S.quick.mute?'Ton aus':'Ton an'}</button> <button class="close" data-act="qend">Beenden</button></span></div>
+ <div class="player quickp"><p class="sub">${qk.paused?'Angehalten':work?(e.sides?(qk.half?'Jetzt andere Seite':'Erste Seite'):'Los'):qk.ph==='ready'?'Gleich geht es los':'Pause, als Nächstes'}</p>
+ <h2>${esc(n)}</h2><p class="how">${esc(how)}</p><div class="huge ${work?'':'rest'}" id="clock">${qLeft()}</div>
+ <div class="qbar"><i style="width:${Math.round(qk.i/qk.ex.length*100)}%"></i></div>
+ <div class="acts"><button class="btn primary" data-act="qpause">${qk.paused?'Weiter':'Anhalten'}</button>${e.easy?`<button class="btn" data-act="qeasy">${S.quick.easy[e.id]?'Schwerer':'Leichter'}</button>`:''}<button class="btn" data-act="qskip">${work?'Überspringen':'Direkt starten'}</button></div></div></div>`}
 
 /* ---------- App-Rahmen ---------- */
 const TABS=[
@@ -520,6 +553,14 @@ document.addEventListener('click',e=>{
   case'copy':{const txt=S.list.filter(x=>!x[2]).map(x=>x[0]).join('\n');try{navigator.clipboard.writeText(txt).then(()=>{copied=true;render();setTimeout(()=>{copied=false;render()},2000)},()=>toast('Kopieren nicht erlaubt'))}catch(err){}break}
   case'eq':upd(()=>S.equip[d.e]=S.equip[d.e]?0:1);break;
   case'wpc':upd(()=>{const k=WP_CYCLE.indexOf(S.wp[i]);S.wp[i]=WP_CYCLE[(k+1)%WP_CYCLE.length]});break;
+  case'qstart':quickStart(+d.n);break;
+  case'qgear':upd(()=>S.quick.gear=+d.v);break;
+  case'qpause':quickPause(!qk.paused);break;
+  case'qskip':if(qk.ph==='work'){qk.paused=false;keepAwake(true);quickNext()}else{qk.paused=false;keepAwake(true);qPhase('work');qTone(1175,.35);sheet()}break;
+  case'qeasy':{const id=qk.ex[qk.i].id;if(S.quick.easy[id])delete S.quick.easy[id];else S.quick.easy[id]=1;save();sheet();break}
+  case'qmute':S.quick.mute=S.quick.mute?0:1;save();sheet();break;
+  case'qend':quickFinish();break;
+  case'qclose':qk=null;render();break;
   case'wkstart':wk={w:d.w,i:0,set:1,rest:0,run:false,left:null};sheet();break;
   case'tstart':{const e=WORKOUTS[wk.w].ex[wk.i];wk.left=parseInt(e[1].split('×')[1]);wk.run=true;sheet();tick();break}
   case'setdone':setDone();break;
@@ -574,7 +615,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=e.target.datas
  if(f==='ean'){const v=$('ean').value.replace(/\D/g,'');if(v.length>=8){stopVideo();found(v)}else toast('Bitte die 8 bis 13 Ziffern eintippen')}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.visibilityState==='hidden'){if(saveT)flush();stopVideo();return}
+ if(document.visibilityState==='hidden'){quickPause(true);if(saveT)flush();stopVideo();return}
  const now=iso(new Date());if(now!==TODAY){const old=TODAY;TODAY=now;if(S.sel===old)S.sel=now;render()}
  else if(cam&&cam.m==='barcode')sheet()});
 
