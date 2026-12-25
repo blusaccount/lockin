@@ -43,7 +43,7 @@ export async function loadKatalog(catOf) {
   return [...bySrc.values()].flatMap(a => a.map((r, i) => [(i + 1) / (a.length + 1), r])).sort((a, b) => a[0] - b[0]).map(x => x[1]);
 }
 
-const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/ı/g, 'i');
 export function searchKatalog(all, { q = '', src = '', tag = '' }) {
   const words = norm(q).split(/\s+/).filter(Boolean);
   return all.filter(r => {
